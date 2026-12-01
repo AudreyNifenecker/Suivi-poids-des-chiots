@@ -78,28 +78,33 @@
         <!-- Header -->
         <header class="bg-rose-100 text-rose-950 border border-rose-200 rounded-2xl p-6 shadow-xl mb-6 flex flex-col md:flex-row justify-between items-center gap-4">
             <div class="flex items-center gap-4">
-                <div id="header-logo-container" onclick="triggerHeaderPhotoChange()" class="cursor-pointer group relative" title="Cliquer pour changer le logo/photo de l'élevage"></div>
+                <div id="header-logo-container" onclick="triggerHeaderPhotoChange()" class="cursor-pointer group relative" title="Cliquer pour charger/changer le logo/photo de l'élevage"></div>
                 <div>
                     <h1 class="text-2xl md:text-3xl font-bold flex items-center gap-3">
                         Suivi Portées - Nurserie
                     </h1>
-                    <p class="text-rose-800 text-sm mt-1">Le Fief des Petits Crunchis</p>
+                    <p class="text-rose-800 text-sm mt-1">Le Fief des Petits Crunchis • Mode Local</p>
                 </div>
             </div>
-            <div class="flex flex-wrap items-center gap-3">
-                <button onclick="exportFullJsonToPc()" id="json-export-btn" class="bg-sky-600 hover:bg-sky-700 text-white font-semibold px-4 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
-                    <i class="fa-solid fa-download"></i> Sauvegarde JSON (PC)
+            <div class="flex flex-wrap items-center gap-2.5">
+                <button onclick="document.getElementById('json-import-input').click()" class="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
+                    <i class="fa-solid fa-file-arrow-up"></i> Charger JSON
                 </button>
-                <button onclick="document.getElementById('import-json-input').click()" id="json-import-btn" class="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-4 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
-                    <i class="fa-solid fa-upload"></i> Restaurer JSON
+                <input type="file" id="json-import-input" accept=".json,application/json" class="hidden" onchange="importJsonBackup(this)">
+
+                <button onclick="exportJsonBackup()" id="json-save-btn" class="bg-sky-600 hover:bg-sky-700 text-white font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
+                    <i class="fa-solid fa-floppy-disk"></i> Sauvegarder JSON
                 </button>
-                <button onclick="openFamilyPortal()" class="bg-stone-600 hover:bg-stone-700 text-white font-semibold px-4 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
+
+                <button onclick="openFamilyPortal()" class="bg-stone-600 hover:bg-stone-700 text-white font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
                     <i class="fa-solid fa-eye"></i> Vue Familles
                 </button>
-                <button onclick="openNewLitterModal()" class="bg-rose-400 hover:bg-rose-500 text-white font-semibold px-4 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
+
+                <button onclick="openNewLitterModal()" class="bg-rose-400 hover:bg-rose-500 text-white font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
                     <i class="fa-solid fa-plus-circle"></i> Nouvelle portée
                 </button>
-                <button onclick="exportToExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-4 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
+
+                <button onclick="exportToExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
                     <i class="fa-solid fa-file-excel"></i> Excel
                 </button>
             </div>
@@ -136,6 +141,9 @@
                     </select>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                    <button id="toggle-saisie-photos-btn" onclick="toggleSaisiePhotos()" class="bg-rose-100 hover:bg-rose-200 text-rose-900 font-semibold px-3.5 py-2 rounded-xl text-xs border border-rose-200 transition flex items-center gap-2">
+                        <i class="fa-solid fa-image"></i> Charger photos chiots
+                    </button>
                     <button onclick="document.getElementById('import-adult-excel-input').click()" class="bg-purple-600 hover:bg-purple-700 text-white font-semibold px-3.5 py-2 rounded-xl text-xs shadow transition flex items-center gap-2">
                         <i class="fa-solid fa-ruler-combined"></i> Importer Poids & Tailles Adultes (Excel)
                     </button>
@@ -577,9 +585,10 @@
 
     <input type="file" id="quick-photo-input" accept="image/*" class="hidden" onchange="handleQuickPhotoUpload(this)">
     <input type="file" id="header-photo-input" accept="image/*" class="hidden" onchange="handleHeaderPhotoUpload(this)">
-    <input type="file" id="import-json-input" accept=".json,application/json" class="hidden" onchange="importJsonFromPc(this)">
 
     <script>
+        const LOCAL_STORAGE_KEY = 'crunchis_all_data';
+
         let appData = {
             headerPhoto: "",
             litters: [
@@ -603,6 +612,135 @@
 
         let currentLitterId = appData.litters[0].id;
         let activePuppyIndexForPhoto = null;
+        let showSaisiePhotos = false;
+
+        function normalizeLoadedData(parsed) {
+            let nextData = { headerPhoto: "", litters: [] };
+            if (Array.isArray(parsed)) {
+                nextData.litters = parsed;
+            } else if (parsed && Array.isArray(parsed.litters)) {
+                nextData = {
+                    headerPhoto: parsed.headerPhoto || "",
+                    litters: parsed.litters
+                };
+            } else if (parsed && parsed.content) {
+                return normalizeLoadedData(parsed.content);
+            }
+
+            nextData.litters.forEach(l => {
+                if (l.weights) {
+                    l.weights.forEach(w => {
+                        if (!w.notes && w.note) {
+                            w.notes = l.puppies.map(() => w.note);
+                        } else if (!w.notes) {
+                            w.notes = l.puppies.map(() => "");
+                        }
+                    });
+                }
+            });
+
+            return nextData;
+        }
+
+        function loadLocalData() {
+            try {
+                let local = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem('crunchis_all_litters');
+                if (local) {
+                    let parsed = JSON.parse(local);
+                    let normalized = normalizeLoadedData(parsed);
+                    if (normalized.litters.length > 0) {
+                        appData = normalized;
+                    }
+                }
+                let list = getLitters();
+                if (!list.find(l => l.id === currentLitterId) && list.length > 0) {
+                    currentLitterId = list[0].id;
+                }
+            } catch (err) {
+                console.error("Erreur lecture locale :", err);
+            }
+            renderHeaderLogo();
+        }
+
+        function saveAllLitters() {
+            try {
+                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(appData));
+            } catch (err) {
+                console.error("Erreur sauvegarde localStorage :", err);
+                alert("Espace local plein ou limité : exporte régulièrement ton fichier JSON.");
+            }
+        }
+
+        function exportJsonBackup() {
+            saveAllLitters();
+            const payload = {
+                app: "Le Fief des Petits Crunchis - Suivi Portées",
+                exportedAt: new Date().toISOString(),
+                litterCount: appData.litters.length,
+                headerPhoto: appData.headerPhoto || "",
+                litters: appData.litters
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            const stamp = new Date().toISOString().slice(0, 10);
+            a.href = url;
+            a.download = `sauvegarde_complete_portees_${stamp}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+
+            const btn = document.getElementById('json-save-btn');
+            if (btn) {
+                const originalHtml = btn.innerHTML;
+                btn.innerHTML = `<i class="fa-solid fa-check"></i> JSON enregistré !`;
+                setTimeout(() => { btn.innerHTML = originalHtml; }, 1800);
+            }
+        }
+
+        function importJsonBackup(input) {
+            if (!input.files || !input.files[0]) return;
+            const file = input.files[0];
+            const reader = new FileReader();
+
+            reader.onload = function(e) {
+                try {
+                    const parsed = JSON.parse(String(e.target.result));
+                    const normalized = normalizeLoadedData(parsed);
+                    if (!normalized.litters || normalized.litters.length === 0) {
+                        alert("Aucune portée trouvée dans ce fichier JSON.");
+                        return;
+                    }
+                    appData = normalized;
+                    currentLitterId = appData.litters[0].id;
+                    showSaisiePhotos = false;
+                    saveAllLitters();
+                    initApp();
+                    if (!document.getElementById('family-view-container').classList.contains('hidden')) {
+                        updateFamilyLitterSelect();
+                    }
+                    alert(`Sauvegarde chargée avec succès (${appData.litters.length} portée(s)).`);
+                } catch (err) {
+                    console.error(err);
+                    alert("Impossible de lire ce fichier JSON : vérifiez qu'il est complet et valide.");
+                }
+                input.value = "";
+            };
+
+            reader.readAsText(file, "utf-8");
+        }
+
+        function toggleSaisiePhotos() {
+            showSaisiePhotos = !showSaisiePhotos;
+            const btn = document.getElementById('toggle-saisie-photos-btn');
+            if (btn) {
+                btn.innerHTML = showSaisiePhotos
+                    ? `<i class="fa-solid fa-eye-slash"></i> Masquer photos chiots`
+                    : `<i class="fa-solid fa-image"></i> Charger photos chiots`;
+            }
+            renderWeightsTable();
+            renderPercentTable();
+            renderGainTable();
+        }
 
         function getLitters() {
             return appData.litters || [];
@@ -713,7 +851,7 @@
                     if (unmatchedNames.length > 0) {
                         msg += `\n\nNoms non trouvés dans les portées : ${unmatchedNames.join(", ")}`;
                     }
-                    msg += "\n\nPensez à cliquer sur « Sauvegarde JSON (PC) » pour enregistrer une copie complète sur votre ordinateur.";
+                    msg += "\n\nPensez à cliquer sur « Sauvegarder JSON » pour garder une copie à jour sur votre appareil.";
                     alert(msg);
                 } catch (err) {
                     console.error(err);
@@ -904,143 +1042,6 @@
             });
         }
 
-        function normalizeLoadedData(parsed) {
-            if (Array.isArray(parsed)) {
-                appData.litters = parsed;
-            } else if (parsed && typeof parsed === 'object') {
-                appData = {
-                    headerPhoto: parsed.headerPhoto || "",
-                    litters: Array.isArray(parsed.litters) ? parsed.litters : []
-                };
-            }
-            appData.litters.forEach((l, idx) => {
-                if (!l.id) l.id = "litter-" + Date.now() + "-" + idx;
-                if (!Array.isArray(l.puppies)) l.puppies = [];
-                if (!Array.isArray(l.weights)) l.weights = [];
-                l.weights.forEach(w => {
-                    if (!Array.isArray(w.values)) w.values = l.puppies.map(() => 0);
-                    if (!w.notes && w.note) {
-                        w.notes = l.puppies.map(() => w.note);
-                    } else if (!Array.isArray(w.notes)) {
-                        w.notes = l.puppies.map(() => "");
-                    }
-                });
-            });
-            let list = getLitters();
-            if (!list.find(l => l.id === currentLitterId) && list.length > 0) {
-                currentLitterId = list[0].id;
-            }
-        }
-
-        function loadDataFromLocal() {
-            try {
-                let local = localStorage.getItem('crunchis_all_data') || localStorage.getItem('crunchis_all_litters');
-                if (local) {
-                    normalizeLoadedData(JSON.parse(local));
-                }
-            } catch (err) {
-                console.error("Erreur lecture localStorage :", err);
-            }
-            renderHeaderLogo();
-        }
-
-        function saveAllLitters() {
-            try {
-                localStorage.setItem('crunchis_all_data', JSON.stringify(appData));
-            } catch (err) {
-                console.error("Erreur sauvegarde localStorage :", err);
-            }
-        }
-
-        function exportFullJsonToPc() {
-            let btn = document.getElementById('json-export-btn');
-            let originalHtml = btn ? btn.innerHTML : '';
-            if (btn) {
-                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Exportation...`;
-                btn.disabled = true;
-            }
-
-            try {
-                saveAllLitters();
-
-                const exportPayload = {
-                    app: "Le Fief des Petits Crunchis - Suivi Portées",
-                    exportedAt: new Date().toISOString(),
-                    litterCount: Array.isArray(appData.litters) ? appData.litters.length : 0,
-                    headerPhoto: appData.headerPhoto || "",
-                    litters: appData.litters || []
-                };
-
-                const jsonString = JSON.stringify(exportPayload, null, 2);
-                const blob = new Blob([jsonString], { type: "application/json;charset=utf-8" });
-                const url = URL.createObjectURL(blob);
-
-                const now = new Date();
-                const yyyy = now.getFullYear();
-                const mm = String(now.getMonth() + 1).padStart(2, '0');
-                const dd = String(now.getDate()).padStart(2, '0');
-                const hh = String(now.getHours()).padStart(2, '0');
-                const min = String(now.getMinutes()).padStart(2, '0');
-
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `sauvegarde_complete_portees_${yyyy}-${mm}-${dd}_${hh}h${min}.json`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-                if (btn) {
-                    btn.innerHTML = `<i class="fa-solid fa-check"></i> Exporté (${exportPayload.litterCount} portées)`;
-                    btn.classList.remove('bg-sky-600', 'hover:bg-sky-700');
-                    btn.classList.add('bg-emerald-600');
-
-                    setTimeout(() => {
-                        btn.innerHTML = originalHtml;
-                        btn.classList.remove('bg-emerald-600');
-                        btn.classList.add('bg-sky-600', 'hover:bg-sky-700');
-                        btn.disabled = false;
-                    }, 2500);
-                }
-            } catch (err) {
-                console.error("Erreur exportation JSON :", err);
-                alert("Erreur lors de l'exportation JSON sur le PC : " + (err.message || err));
-                if (btn) {
-                    btn.innerHTML = originalHtml;
-                    btn.disabled = false;
-                }
-            }
-        }
-
-        function importJsonFromPc(input) {
-            if (!input.files || !input.files[0]) return;
-            const file = input.files[0];
-            const reader = new FileReader();
-
-            reader.onload = function(e) {
-                try {
-                    const parsed = JSON.parse(e.target.result);
-                    const littersArray = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.litters) ? parsed.litters : null);
-                    if (!littersArray || littersArray.length === 0) {
-                        alert("Ce fichier JSON ne contient aucune portée valide.");
-                        return;
-                    }
-                    normalizeLoadedData(parsed);
-                    saveAllLitters();
-                    initApp();
-                    if (!document.getElementById('family-view-container').classList.contains('hidden')) {
-                        updateFamilyLitterSelect();
-                    }
-                    alert(`Sauvegarde restaurée avec succès : ${appData.litters.length} portée(s) chargée(s) !`);
-                } catch (err) {
-                    console.error("Erreur import JSON :", err);
-                    alert("Impossible de lire le fichier JSON : " + err.message);
-                }
-                input.value = "";
-            };
-            reader.readAsText(file, "utf-8");
-        }
-
         let familyChartInstance = null;
         let growthChartInstance = null;
         let gainBarChartInstance = null;
@@ -1052,7 +1053,7 @@
             let container = document.getElementById('header-logo-container');
             if (!container) return;
             if (appData.headerPhoto) {
-                container.innerHTML = `<img src="${appData.headerPhoto}" class="w-14 h-14 rounded-full object-cover border-2 border-rose-300 shadow-md">`;
+                container.innerHTML = `<img src="${appData.headerPhoto}" alt="Logo élevage" class="w-14 h-14 rounded-full object-cover border-2 border-rose-300 shadow-md">`;
             } else {
                 container.innerHTML = `<div class="w-14 h-14 rounded-full bg-rose-200/70 flex items-center justify-center text-rose-600 border border-rose-300 shadow-sm"><i class="fa-solid fa-dog text-2xl"></i></div>`;
             }
@@ -1183,13 +1184,13 @@
             initApp();
         }
 
-        async function openFamilyPortal() {
-            loadDataFromLocal();
+        function openFamilyPortal() {
+            loadLocalData();
             document.getElementById('admin-nav').classList.add('hidden');
             document.querySelector('header button[onclick="openNewLitterModal()"]').classList.add('hidden');
             document.querySelector('header button[onclick="exportToExcel()"]').classList.add('hidden');
-            document.getElementById('json-export-btn').classList.add('hidden');
-            document.getElementById('json-import-btn').classList.add('hidden');
+            document.getElementById('json-save-btn').classList.add('hidden');
+            document.querySelector('header button[onclick*="json-import-input"]').classList.add('hidden');
 
             document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
             document.getElementById('family-view-container').classList.remove('hidden');
@@ -1262,8 +1263,8 @@
             document.getElementById('admin-nav').classList.remove('hidden');
             document.querySelector('header button[onclick="openNewLitterModal()"]').classList.remove('hidden');
             document.querySelector('header button[onclick="exportToExcel()"]').classList.remove('hidden');
-            document.getElementById('json-export-btn').classList.remove('hidden');
-            document.getElementById('json-import-btn').classList.remove('hidden');
+            document.getElementById('json-save-btn').classList.remove('hidden');
+            document.querySelector('header button[onclick*="json-import-input"]').classList.remove('hidden');
 
             switchTab('saisie');
             initApp();
@@ -1324,6 +1325,8 @@
 
             if (selectedVal === "all") {
                 individualCard.classList.add('hidden');
+                // Vide la photo individuelle tant qu'aucun chiot n'est sélectionné
+                document.getElementById('family-puppy-photo-container').innerHTML = '';
                 globalDoubleBanner.classList.remove('hidden');
                 updateFamilyGlobalDoubleSummary();
 
@@ -1459,9 +1462,10 @@
                     adultStatsBanner.classList.add('hidden');
                 }
 
+                // Charge la photo uniquement pour le chiot sélectionné
                 let photoContainer = document.getElementById('family-puppy-photo-container');
                 if (puppy.photo) {
-                    photoContainer.innerHTML = `<img src="${puppy.photo}" class="w-14 h-14 rounded-full object-cover border-2 shadow-sm" style="border-color:${puppyColor};">`;
+                    photoContainer.innerHTML = `<img src="${puppy.photo}" alt="${puppy.name}" class="w-14 h-14 rounded-full object-cover border-2 shadow-sm" style="border-color:${puppyColor};">`;
                 } else {
                     photoContainer.innerHTML = `<div class="w-14 h-14 rounded-full bg-rose-100 flex items-center justify-center text-rose-400 border-2" style="border-color:${puppyColor};"><i class="fa-solid fa-dog text-xl"></i></div>`;
                 }
@@ -1537,7 +1541,8 @@
 
             if (isIndividual) {
                 let puppy = litter.puppies[pIdx];
-                let imgTag = puppy.photo ? `<img src="${puppy.photo}" class="w-6 h-6 rounded-full object-cover inline-block mr-1 border border-white">` : "";
+                // Charge la photo uniquement sur la vue d'un chiot unique
+                let imgTag = puppy.photo ? `<img src="${puppy.photo}" alt="${puppy.name}" class="w-6 h-6 rounded-full object-cover inline-block mr-1 border border-white">` : "";
 
                 pTable.querySelector('thead tr').innerHTML = `<th class="p-3 rounded-l-xl">Date</th><th class="p-3 text-center rounded-r-xl" style="color:${puppy.color};">${imgTag}${puppy.name} (% Évolution)</th>`;
                 gTable.querySelector('thead tr').innerHTML = `<th class="p-3 rounded-l-xl">Date</th><th class="p-3 text-center rounded-r-xl" style="color:${puppy.color};">${imgTag}${puppy.name} (Prise en g)</th>`;
@@ -1567,9 +1572,9 @@
                     gTbody.appendChild(trG);
                 }
             } else {
+                // Vue globale : pas de balises <img> pour ne pas télécharger toutes les photos dès l'ouverture de la portée
                 pTable.querySelector('thead tr').innerHTML = '<th class="p-3 rounded-l-xl">Date</th>' + litter.puppies.map(p => {
-                    let imgTag = p.photo ? `<img src="${p.photo}" class="w-6 h-6 rounded-full object-cover inline-block mr-1 border border-white">` : "";
-                    return `<th class="p-3 text-center" style="color:${p.color};">${imgTag}${p.name}</th>`;
+                    return `<th class="p-3 text-center" style="color:${p.color};">${p.name}</th>`;
                 }).join('');
 
                 let pTbody = pTable.querySelector('tbody');
@@ -1590,8 +1595,7 @@
                 }
 
                 gTable.querySelector('thead tr').innerHTML = '<th class="p-3 rounded-l-xl">Date</th>' + litter.puppies.map(p => {
-                    let imgTag = p.photo ? `<img src="${p.photo}" class="w-6 h-6 rounded-full object-cover inline-block mr-1 border border-white">` : "";
-                    return `<th class="p-3 text-center" style="color:${p.color};">${imgTag}${p.name}</th>`;
+                    return `<th class="p-3 text-center" style="color:${p.color};">${p.name}</th>`;
                 }).join('');
 
                 let gTbody = gTable.querySelector('tbody');
@@ -1624,14 +1628,14 @@
 
             let logoContainer = document.getElementById('print-logo-preview');
             if (appData.headerPhoto) {
-                logoContainer.innerHTML = `<img src="${appData.headerPhoto}" class="w-12 h-12 rounded-full object-cover border border-rose-300">`;
+                logoContainer.innerHTML = `<img src="${appData.headerPhoto}" alt="Logo élevage" class="w-12 h-12 rounded-full object-cover border border-rose-300">`;
             } else {
                 logoContainer.innerHTML = `<div class="w-12 h-12 rounded-full bg-rose-200 flex items-center justify-center text-rose-600"><i class="fa-solid fa-dog"></i></div>`;
             }
 
             let photoContainer = document.getElementById('print-puppy-photo');
             if (puppy.photo) {
-                photoContainer.innerHTML = `<img src="${puppy.photo}" class="w-16 h-16 rounded-full object-cover border-2 border-rose-300 shadow-sm">`;
+                photoContainer.innerHTML = `<img src="${puppy.photo}" alt="${puppy.name}" class="w-16 h-16 rounded-full object-cover border-2 border-rose-300 shadow-sm">`;
             } else {
                 photoContainer.innerHTML = `<div class="w-16 h-16 rounded-full bg-rose-200 flex items-center justify-center text-rose-500"><i class="fa-solid fa-dog text-2xl"></i></div>`;
             }
@@ -1698,6 +1702,7 @@
 
         function closePrintableFiche() {
             document.getElementById('printModal').classList.add('hidden');
+            document.getElementById('print-puppy-photo').innerHTML = '';
         }
 
         function triggerQuickPhotoChange(pIdx) {
@@ -1711,6 +1716,9 @@
                 let compressed = await compressImage(input.files[0], 250, 0.7);
                 let litter = getCurrentLitter();
                 litter.puppies[activePuppyIndexForPhoto].photo = compressed;
+                showSaisiePhotos = true;
+                const btn = document.getElementById('toggle-saisie-photos-btn');
+                if (btn) btn.innerHTML = `<i class="fa-solid fa-eye-slash"></i> Masquer photos chiots`;
                 saveAllLitters();
                 initApp();
             }
@@ -1755,7 +1763,10 @@
             let theadTr = document.querySelector('#weights-table thead tr');
             theadTr.innerHTML = '<th class="p-3 rounded-l-xl">Date</th>';
             litter.puppies.forEach((p, pIdx) => {
-                let imgTag = p.photo ? `<img src="${p.photo}" class="w-8 h-8 rounded-full object-cover inline-block mr-1.5 border-2 border-white shadow-sm">` : `<i class="fa-solid fa-dog mr-1"></i>`;
+                // Les photos des chiots ne sont rendues avec leur src que si showSaisiePhotos est activé
+                let imgTag = (showSaisiePhotos && p.photo)
+                    ? `<img src="${p.photo}" alt="${p.name}" class="w-8 h-8 rounded-full object-cover inline-block mr-1.5 border-2 border-white shadow-sm">`
+                    : `<i class="fa-solid fa-dog mr-1"></i>`;
                 let adultBadge = (p.adultSize || p.adultWeight)
                     ? `<div class="text-[10px] font-medium text-purple-700 bg-purple-50 border border-purple-200 rounded-full px-2 py-0.5 mt-1 inline-block">Adulte : ${p.adultSize || '-'} / ${p.adultWeight || '-'}</div>`
                     : '';
@@ -1901,7 +1912,7 @@
             let theadTr = table.querySelector('thead tr');
             theadTr.innerHTML = '<th class="p-3 rounded-l-xl">Date</th>';
             litter.puppies.forEach(p => {
-                let imgTag = p.photo ? `<img src="${p.photo}" class="w-6 h-6 rounded-full object-cover inline-block mr-1 border border-white">` : "";
+                let imgTag = (showSaisiePhotos && p.photo) ? `<img src="${p.photo}" alt="${p.name}" class="w-6 h-6 rounded-full object-cover inline-block mr-1 border border-white">` : "";
                 theadTr.innerHTML += `<th class="p-3 text-center" style="color:${p.color};">${imgTag}${p.name}</th>`;
             });
 
@@ -1930,7 +1941,7 @@
             let theadTr = table.querySelector('thead tr');
             theadTr.innerHTML = '<th class="p-3 rounded-l-xl">Date</th>';
             litter.puppies.forEach(p => {
-                let imgTag = p.photo ? `<img src="${p.photo}" class="w-6 h-6 rounded-full object-cover inline-block mr-1 border border-white">` : "";
+                let imgTag = (showSaisiePhotos && p.photo) ? `<img src="${p.photo}" alt="${p.name}" class="w-6 h-6 rounded-full object-cover inline-block mr-1 border border-white">` : "";
                 theadTr.innerHTML += `<th class="p-3 text-center" style="color:${p.color};">${imgTag}${p.name}</th>`;
             });
 
@@ -2332,14 +2343,14 @@
             XLSX.writeFile(wb, `${litter.name.replace(/[^a-zA-Z0-9]/g, '_')}_suivi.xlsx`);
         }
 
-        window.addEventListener('pageshow', async function(event) {
+        window.addEventListener('pageshow', function(event) {
             if (event.persisted) {
                 window.location.reload();
             }
         });
 
-        window.addEventListener('DOMContentLoaded', async () => {
-            loadDataFromLocal();
+        window.addEventListener('DOMContentLoaded', () => {
+            loadLocalData();
             if (window.location.hash === '#famille') {
                 openFamilyPortal();
             } else {
