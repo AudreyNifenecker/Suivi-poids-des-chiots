@@ -9,7 +9,6 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap');
@@ -73,15 +72,6 @@
             .no-print { display: none !important; }
         }
     </style>
-    <script>
-        const SUPABASE_URL = 'https://gqydchjaqokbdegrhris.supabase.co';
-        const SUPABASE_ANON_KEY = 'sb_publishable_7eQBzgkA5wfSBfTu0LLNAA_mP0J32uy';
-        const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-            auth: { persistSession: false },
-            db: { schema: 'public' },
-            global: { headers: { 'x-client-info': 'suivi-portees' } }
-        });
-    </script>
 </head>
 <body class="bg-rose-50/50 min-h-screen text-rose-950">
     <div class="max-w-7xl mx-auto p-4 md:p-6">
@@ -97,8 +87,11 @@
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-3">
-                <button onclick="manualSaveToCloud()" id="cloud-save-btn" class="bg-sky-600 hover:bg-sky-700 text-white font-semibold px-4 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
-                    <i class="fa-solid fa-cloud-arrow-up"></i> Enregistrer sur le cloud
+                <button onclick="exportFullJsonToPc()" id="json-export-btn" class="bg-sky-600 hover:bg-sky-700 text-white font-semibold px-4 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
+                    <i class="fa-solid fa-download"></i> Sauvegarde JSON (PC)
+                </button>
+                <button onclick="document.getElementById('import-json-input').click()" id="json-import-btn" class="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-4 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
+                    <i class="fa-solid fa-upload"></i> Restaurer JSON
                 </button>
                 <button onclick="openFamilyPortal()" class="bg-stone-600 hover:bg-stone-700 text-white font-semibold px-4 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
                     <i class="fa-solid fa-eye"></i> Vue Familles
@@ -584,6 +577,7 @@
 
     <input type="file" id="quick-photo-input" accept="image/*" class="hidden" onchange="handleQuickPhotoUpload(this)">
     <input type="file" id="header-photo-input" accept="image/*" class="hidden" onchange="handleHeaderPhotoUpload(this)">
+    <input type="file" id="import-json-input" accept=".json,application/json" class="hidden" onchange="importJsonFromPc(this)">
 
     <script>
         let appData = {
@@ -719,7 +713,7 @@
                     if (unmatchedNames.length > 0) {
                         msg += `\n\nNoms non trouvés dans les portées : ${unmatchedNames.join(", ")}`;
                     }
-                    msg += "\n\nPensez à cliquer sur « Enregistrer sur le cloud » pour synchroniser avec la vue familles.";
+                    msg += "\n\nPensez à cliquer sur « Sauvegarde JSON (PC) » pour enregistrer une copie complète sur votre ordinateur.";
                     alert(msg);
                 } catch (err) {
                     console.error(err);
@@ -910,88 +904,141 @@
             });
         }
 
-        async function loadDataFromSupabase() {
-            try {
-                const { data, error } = await supabaseClient
-                    .from('portees')
-                    .select('*')
-                    .eq('id', 'main_data')
-                    .single();
+        function normalizeLoadedData(parsed) {
+            if (Array.isArray(parsed)) {
+                appData.litters = parsed;
+            } else if (parsed && typeof parsed === 'object') {
+                appData = {
+                    headerPhoto: parsed.headerPhoto || "",
+                    litters: Array.isArray(parsed.litters) ? parsed.litters : []
+                };
+            }
+            appData.litters.forEach((l, idx) => {
+                if (!l.id) l.id = "litter-" + Date.now() + "-" + idx;
+                if (!Array.isArray(l.puppies)) l.puppies = [];
+                if (!Array.isArray(l.weights)) l.weights = [];
+                l.weights.forEach(w => {
+                    if (!Array.isArray(w.values)) w.values = l.puppies.map(() => 0);
+                    if (!w.notes && w.note) {
+                        w.notes = l.puppies.map(() => w.note);
+                    } else if (!Array.isArray(w.notes)) {
+                        w.notes = l.puppies.map(() => "");
+                    }
+                });
+            });
+            let list = getLitters();
+            if (!list.find(l => l.id === currentLitterId) && list.length > 0) {
+                currentLitterId = list[0].id;
+            }
+        }
 
-                if (data && data.content) {
-                    if (Array.isArray(data.content)) {
-                        appData.litters = data.content;
-                    } else if (data.content.litters) {
-                        appData = data.content;
-                    }
-                    appData.litters.forEach(l => {
-                        if (l.weights) {
-                            l.weights.forEach(w => {
-                                if (!w.notes && w.note) {
-                                    w.notes = l.puppies.map(() => w.note);
-                                } else if (!w.notes) {
-                                    w.notes = l.puppies.map(() => "");
-                                }
-                            });
-                        }
-                    });
-                    let list = getLitters();
-                    if (!list.find(l => l.id === currentLitterId) && list.length > 0) {
-                        currentLitterId = list[0].id;
-                    }
-                    localStorage.setItem('crunchis_all_data', JSON.stringify(appData));
-                }
-            } catch (err) {
+        function loadDataFromLocal() {
+            try {
                 let local = localStorage.getItem('crunchis_all_data') || localStorage.getItem('crunchis_all_litters');
                 if (local) {
-                    let parsed = JSON.parse(local);
-                    if (Array.isArray(parsed)) {
-                        appData.litters = parsed;
-                    } else {
-                        appData = parsed;
-                    }
+                    normalizeLoadedData(JSON.parse(local));
                 }
+            } catch (err) {
+                console.error("Erreur lecture localStorage :", err);
             }
             renderHeaderLogo();
         }
 
         function saveAllLitters() {
-            localStorage.setItem('crunchis_all_data', JSON.stringify(appData));
+            try {
+                localStorage.setItem('crunchis_all_data', JSON.stringify(appData));
+            } catch (err) {
+                console.error("Erreur sauvegarde localStorage :", err);
+            }
         }
 
-        async function manualSaveToCloud() {
-            let btn = document.getElementById('cloud-save-btn');
-            let originalHtml = btn.innerHTML;
-            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Enregistrement...`;
-            btn.disabled = true;
+        function exportFullJsonToPc() {
+            let btn = document.getElementById('json-export-btn');
+            let originalHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Exportation...`;
+                btn.disabled = true;
+            }
 
             try {
                 saveAllLitters();
 
-                const { error } = await supabaseClient
-                    .from('portees')
-                    .update({ content: appData })
-                    .eq('id', 'main_data');
+                const exportPayload = {
+                    app: "Le Fief des Petits Crunchis - Suivi Portées",
+                    exportedAt: new Date().toISOString(),
+                    litterCount: Array.isArray(appData.litters) ? appData.litters.length : 0,
+                    headerPhoto: appData.headerPhoto || "",
+                    litters: appData.litters || []
+                };
 
-                if (error) throw error;
+                const jsonString = JSON.stringify(exportPayload, null, 2);
+                const blob = new Blob([jsonString], { type: "application/json;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
 
-                btn.innerHTML = `<i class="fa-solid fa-check"></i> Sauvegardé !`;
-                btn.classList.remove('bg-sky-600', 'hover:bg-sky-700');
-                btn.classList.add('bg-emerald-600');
+                const now = new Date();
+                const yyyy = now.getFullYear();
+                const mm = String(now.getMonth() + 1).padStart(2, '0');
+                const dd = String(now.getDate()).padStart(2, '0');
+                const hh = String(now.getHours()).padStart(2, '0');
+                const min = String(now.getMinutes()).padStart(2, '0');
 
-                setTimeout(() => {
-                    btn.innerHTML = originalHtml;
-                    btn.classList.remove('bg-emerald-600');
-                    btn.classList.add('bg-sky-600', 'hover:bg-sky-700');
-                    btn.disabled = false;
-                }, 2000);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `sauvegarde_complete_portees_${yyyy}-${mm}-${dd}_${hh}h${min}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
 
+                if (btn) {
+                    btn.innerHTML = `<i class="fa-solid fa-check"></i> Exporté (${exportPayload.litterCount} portées)`;
+                    btn.classList.remove('bg-sky-600', 'hover:bg-sky-700');
+                    btn.classList.add('bg-emerald-600');
+
+                    setTimeout(() => {
+                        btn.innerHTML = originalHtml;
+                        btn.classList.remove('bg-emerald-600');
+                        btn.classList.add('bg-sky-600', 'hover:bg-sky-700');
+                        btn.disabled = false;
+                    }, 2500);
+                }
             } catch (err) {
-                console.error("Erreur cloud :", err);
-                alert("Erreur lors de l'enregistrement sur le cloud : " + (err.message || "Vérifiez votre connexion internet"));
-                btn.innerHTML = originalHtml;
-                btn.disabled = false;
+                console.error("Erreur exportation JSON :", err);
+                alert("Erreur lors de l'exportation JSON sur le PC : " + (err.message || err));
+                if (btn) {
+                    btn.innerHTML = originalHtml;
+                    btn.disabled = false;
+                }
             }
+        }
+
+        function importJsonFromPc(input) {
+            if (!input.files || !input.files[0]) return;
+            const file = input.files[0];
+            const reader = new FileReader();
+
+            reader.onload = function(e) {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    const littersArray = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.litters) ? parsed.litters : null);
+                    if (!littersArray || littersArray.length === 0) {
+                        alert("Ce fichier JSON ne contient aucune portée valide.");
+                        return;
+                    }
+                    normalizeLoadedData(parsed);
+                    saveAllLitters();
+                    initApp();
+                    if (!document.getElementById('family-view-container').classList.contains('hidden')) {
+                        updateFamilyLitterSelect();
+                    }
+                    alert(`Sauvegarde restaurée avec succès : ${appData.litters.length} portée(s) chargée(s) !`);
+                } catch (err) {
+                    console.error("Erreur import JSON :", err);
+                    alert("Impossible de lire le fichier JSON : " + err.message);
+                }
+                input.value = "";
+            };
+            reader.readAsText(file, "utf-8");
         }
 
         let familyChartInstance = null;
@@ -1137,11 +1184,12 @@
         }
 
         async function openFamilyPortal() {
-            await loadDataFromSupabase();
+            loadDataFromLocal();
             document.getElementById('admin-nav').classList.add('hidden');
             document.querySelector('header button[onclick="openNewLitterModal()"]').classList.add('hidden');
             document.querySelector('header button[onclick="exportToExcel()"]').classList.add('hidden');
-            document.getElementById('cloud-save-btn').classList.add('hidden');
+            document.getElementById('json-export-btn').classList.add('hidden');
+            document.getElementById('json-import-btn').classList.add('hidden');
 
             document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
             document.getElementById('family-view-container').classList.remove('hidden');
@@ -1214,7 +1262,8 @@
             document.getElementById('admin-nav').classList.remove('hidden');
             document.querySelector('header button[onclick="openNewLitterModal()"]').classList.remove('hidden');
             document.querySelector('header button[onclick="exportToExcel()"]').classList.remove('hidden');
-            document.getElementById('cloud-save-btn').classList.remove('hidden');
+            document.getElementById('json-export-btn').classList.remove('hidden');
+            document.getElementById('json-import-btn').classList.remove('hidden');
 
             switchTab('saisie');
             initApp();
@@ -2290,7 +2339,7 @@
         });
 
         window.addEventListener('DOMContentLoaded', async () => {
-            await loadDataFromSupabase();
+            loadDataFromLocal();
             if (window.location.hash === '#famille') {
                 openFamilyPortal();
             } else {
