@@ -9,6 +9,9 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap');
@@ -83,10 +86,14 @@
                     <h1 class="text-2xl md:text-3xl font-bold flex items-center gap-3">
                         Suivi Portées - Nurserie
                     </h1>
-                    <p class="text-rose-800 text-sm mt-1">Le Fief des Petits Crunchis • Mode Local</p>
+                    <p id="sync-status-subtitle" class="text-rose-800 text-sm mt-1">Le Fief des Petits Crunchis • Firestore Temps Réel</p>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
+                <button id="auth-status-btn" onclick="openLoginModal()" class="bg-white hover:bg-rose-50 text-rose-950 border border-rose-300 font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
+                    <i class="fa-solid fa-lock"></i> Connexion Éleveur
+                </button>
+
                 <button onclick="document.getElementById('json-import-input').click()" class="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
                     <i class="fa-solid fa-file-arrow-up"></i> Charger JSON
                 </button>
@@ -268,7 +275,7 @@
                     <i class="fa-solid fa-shield-dog text-amber-600 text-xl"></i>
                     <div>
                         <h3 class="font-bold text-amber-900">Espace Famille - Le Fief des Petits Crunchis</h3>
-                        <p class="text-xs text-amber-700">Suivi global de la portée ou de votre chiot.</p>
+                        <p class="text-xs text-amber-700">Suivi global de la portée ou de votre chiot (actualisation automatique).</p>
                     </div>
                 </div>
 
@@ -426,6 +433,33 @@
                     </div>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <!-- MODAL CONNEXION ÉLEVEUR -->
+    <div id="loginModal" class="fixed inset-0 bg-rose-950/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-5 border border-rose-200">
+            <div class="flex justify-between items-center border-b border-rose-100 pb-3">
+                <h3 class="text-lg font-bold text-rose-950 flex items-center gap-2">
+                    <i class="fa-solid fa-key text-rose-500"></i> Connexion Éleveur
+                </h3>
+                <button onclick="closeLoginModal()" class="text-rose-400 hover:text-rose-600 text-xl font-bold">&times;</button>
+            </div>
+            <p class="text-xs text-rose-700">Connectez-vous avec l'adresse e-mail et le mot de passe enregistrés dans Firebase Authentication pour modifier vos portées.</p>
+            <form onsubmit="submitAdminLogin(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-rose-900 mb-1">Adresse e-mail :</label>
+                    <input type="email" id="login-email" required class="w-full border border-rose-200 rounded-xl px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-rose-400">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-rose-900 mb-1">Mot de passe :</label>
+                    <input type="password" id="login-password" required class="w-full border border-rose-200 rounded-xl px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-rose-400">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeLoginModal()" class="px-4 py-2 rounded-xl text-rose-700 hover:bg-rose-50 font-semibold text-sm">Annuler</button>
+                    <button type="submit" class="px-5 py-2 bg-rose-500 hover:bg-rose-600 text-white font-semibold rounded-xl text-sm shadow">Se connecter</button>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -587,6 +621,21 @@
     <input type="file" id="header-photo-input" accept="image/*" class="hidden" onchange="handleHeaderPhotoUpload(this)">
 
     <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyDq8vCygTsbMLLsk-XJtKMLEFgCNPCuI0",
+            authDomain: "le-fief-des-petits-crunchis.firebaseapp.com",
+            projectId: "le-fief-des-petits-crunchis",
+            storageBucket: "le-fief-des-petits-crunchis.firebasestorage.app",
+            messagingSenderId: "879792749985",
+            appId: "1:879792749985:web:7c452dbb48d00545471fe0",
+            measurementId: "G-GJKHDL79BR"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+        const auth = firebase.auth();
+        const FIRESTORE_DOC_REF = db.collection('elevage').doc('crunchis_main');
+
         const LOCAL_STORAGE_KEY = 'crunchis_all_data';
 
         let appData = {
@@ -613,6 +662,8 @@
         let currentLitterId = appData.litters[0].id;
         let activePuppyIndexForPhoto = null;
         let showSaisiePhotos = false;
+        let currentUser = null;
+        let isApplyingRemoteSnapshot = false;
 
         function normalizeLoadedData(parsed) {
             let nextData = { headerPhoto: "", litters: [] };
@@ -662,17 +713,130 @@
             renderHeaderLogo();
         }
 
-        function saveAllLitters() {
+        function updateSyncSubtitle(msg) {
+            const el = document.getElementById('sync-status-subtitle');
+            if (el) el.textContent = msg;
+        }
+
+        function openLoginModal() {
+            if (currentUser) {
+                if (confirm(`Connecté en tant que ${currentUser.email}. Voulez-vous vous déconnecter ?`)) {
+                    auth.signOut();
+                }
+                return;
+            }
+            document.getElementById('loginModal').classList.remove('hidden');
+        }
+
+        function closeLoginModal() {
+            document.getElementById('loginModal').classList.add('hidden');
+        }
+
+        async function submitAdminLogin(event) {
+            event.preventDefault();
+            const email = document.getElementById('login-email').value.trim();
+            const password = document.getElementById('login-password').value;
+            try {
+                await auth.signInWithEmailAndPassword(email, password);
+                closeLoginModal();
+            } catch (err) {
+                alert("Connexion impossible : vérifiez votre e-mail et votre mot de passe (" + err.message + ")");
+            }
+        }
+
+        function ensureAuthenticatedForWrite() {
+            if (currentUser) return true;
+            openLoginModal();
+            return false;
+        }
+
+        function updateAuthUI() {
+            const btn = document.getElementById('auth-status-btn');
+            if (!btn) return;
+            if (currentUser) {
+                btn.innerHTML = `<i class="fa-solid fa-unlock text-emerald-600"></i> Éleveur connecté`;
+                btn.className = "bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm";
+            } else {
+                btn.innerHTML = `<i class="fa-solid fa-lock text-rose-600"></i> Connexion Éleveur`;
+                btn.className = "bg-white hover:bg-rose-50 text-rose-950 border border-rose-300 font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm";
+            }
+        }
+
+        function refreshActiveViewsAfterDataChange() {
+            const isFamilyVisible = !document.getElementById('family-view-container').classList.contains('hidden');
+            if (isFamilyVisible) {
+                updateFamilyLitterSelect();
+            } else {
+                initApp();
+                if (document.getElementById('tab-archives').classList.contains('active')) {
+                    renderAllLittersList();
+                }
+            }
+        }
+
+        function startFirestoreRealtimeListener() {
+            FIRESTORE_DOC_REF.onSnapshot(
+                (docSnap) => {
+                    if (docSnap.exists) {
+                        const remoteData = docSnap.data();
+                        const normalized = normalizeLoadedData(remoteData);
+                        if (normalized.litters && normalized.litters.length > 0) {
+                            isApplyingRemoteSnapshot = true;
+                            appData = normalized;
+                            try {
+                                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(appData));
+                            } catch (e) {}
+                            let list = getLitters();
+                            if (!list.find(l => l.id === currentLitterId)) {
+                                currentLitterId = list[0].id;
+                            }
+                            refreshActiveViewsAfterDataChange();
+                            isApplyingRemoteSnapshot = false;
+                            updateSyncSubtitle("Le Fief des Petits Crunchis • Synchronisé en temps réel (Firestore)");
+                        }
+                    } else {
+                        updateSyncSubtitle("Le Fief des Petits Crunchis • Base Firestore prête (en attente d'enregistrement)");
+                    }
+                },
+                (err) => {
+                    console.error("Erreur écoute Firestore :", err);
+                    updateSyncSubtitle("Le Fief des Petits Crunchis • Mode local (vérifiez les règles Firestore)");
+                }
+            );
+        }
+
+        function saveAllLitters(skipCloud = false) {
             try {
                 localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(appData));
             } catch (err) {
                 console.error("Erreur sauvegarde localStorage :", err);
-                alert("Espace local plein ou limité : exporte régulièrement ton fichier JSON.");
+                alert("Espace local plein ou limité : exportez régulièrement votre fichier JSON.");
             }
+
+            if (skipCloud || isApplyingRemoteSnapshot) return;
+
+            if (!currentUser) {
+                return;
+            }
+
+            updateSyncSubtitle("Le Fief des Petits Crunchis • Enregistrement en cours...");
+            FIRESTORE_DOC_REF.set({
+                headerPhoto: appData.headerPhoto || "",
+                litters: appData.litters || [],
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            })
+            .then(() => {
+                updateSyncSubtitle("Le Fief des Petits Crunchis • Synchronisé en temps réel (Firestore)");
+            })
+            .catch((err) => {
+                console.error("Erreur écriture Firestore :", err);
+                updateSyncSubtitle("Le Fief des Petits Crunchis • Erreur synchro Firestore");
+                alert("Impossible d'enregistrer dans Firestore : " + err.message);
+            });
         }
 
         function exportJsonBackup() {
-            saveAllLitters();
+            saveAllLitters(true);
             const payload = {
                 app: "Le Fief des Petits Crunchis - Suivi Portées",
                 exportedAt: new Date().toISOString(),
@@ -699,6 +863,10 @@
 
         function importJsonBackup(input) {
             if (!input.files || !input.files[0]) return;
+            if (!ensureAuthenticatedForWrite()) {
+                input.value = "";
+                return;
+            }
             const file = input.files[0];
             const reader = new FileReader();
 
@@ -781,6 +949,10 @@
 
         function importAdultStatsExcel(input) {
             if (!input.files || !input.files[0]) return;
+            if (!ensureAuthenticatedForWrite()) {
+                input.value = "";
+                return;
+            }
             let file = input.files[0];
             let reader = new FileReader();
 
@@ -851,7 +1023,6 @@
                     if (unmatchedNames.length > 0) {
                         msg += `\n\nNoms non trouvés dans les portées : ${unmatchedNames.join(", ")}`;
                     }
-                    msg += "\n\nPensez à cliquer sur « Sauvegarder JSON » pour garder une copie à jour sur votre appareil.";
                     alert(msg);
                 } catch (err) {
                     console.error(err);
@@ -1060,6 +1231,7 @@
         }
 
         function triggerHeaderPhotoChange() {
+            if (!ensureAuthenticatedForWrite()) return;
             document.getElementById('header-photo-input').value = "";
             document.getElementById('header-photo-input').click();
         }
@@ -1222,6 +1394,7 @@
         function updateFamilyPuppySelect() {
             let litter = getCurrentLitter();
             const select = document.getElementById('family-puppy-select');
+            const previousVal = select.value;
             select.innerHTML = '';
             select.innerHTML += `<option value="all">🐾 Vue globale de toute la portée</option>`;
 
@@ -1255,6 +1428,10 @@
 
                 select.innerHTML += `<option value="${idx}">${p.name} (${icon} ${p.sex})${iconsTag}</option>`;
             });
+
+            if (previousVal && Array.from(select.options).some(o => o.value === previousVal)) {
+                select.value = previousVal;
+            }
             renderFamilyView();
         }
 
@@ -1325,7 +1502,6 @@
 
             if (selectedVal === "all") {
                 individualCard.classList.add('hidden');
-                // Vide la photo individuelle tant qu'aucun chiot n'est sélectionné
                 document.getElementById('family-puppy-photo-container').innerHTML = '';
                 globalDoubleBanner.classList.remove('hidden');
                 updateFamilyGlobalDoubleSummary();
@@ -1462,7 +1638,6 @@
                     adultStatsBanner.classList.add('hidden');
                 }
 
-                // Charge la photo uniquement pour le chiot sélectionné
                 let photoContainer = document.getElementById('family-puppy-photo-container');
                 if (puppy.photo) {
                     photoContainer.innerHTML = `<img src="${puppy.photo}" alt="${puppy.name}" class="w-14 h-14 rounded-full object-cover border-2 shadow-sm" style="border-color:${puppyColor};">`;
@@ -1541,7 +1716,6 @@
 
             if (isIndividual) {
                 let puppy = litter.puppies[pIdx];
-                // Charge la photo uniquement sur la vue d'un chiot unique
                 let imgTag = puppy.photo ? `<img src="${puppy.photo}" alt="${puppy.name}" class="w-6 h-6 rounded-full object-cover inline-block mr-1 border border-white">` : "";
 
                 pTable.querySelector('thead tr').innerHTML = `<th class="p-3 rounded-l-xl">Date</th><th class="p-3 text-center rounded-r-xl" style="color:${puppy.color};">${imgTag}${puppy.name} (% Évolution)</th>`;
@@ -1572,7 +1746,6 @@
                     gTbody.appendChild(trG);
                 }
             } else {
-                // Vue globale : pas de balises <img> pour ne pas télécharger toutes les photos dès l'ouverture de la portée
                 pTable.querySelector('thead tr').innerHTML = '<th class="p-3 rounded-l-xl">Date</th>' + litter.puppies.map(p => {
                     return `<th class="p-3 text-center" style="color:${p.color};">${p.name}</th>`;
                 }).join('');
@@ -1706,6 +1879,7 @@
         }
 
         function triggerQuickPhotoChange(pIdx) {
+            if (!ensureAuthenticatedForWrite()) return;
             activePuppyIndexForPhoto = pIdx;
             document.getElementById('quick-photo-input').value = "";
             document.getElementById('quick-photo-input').click();
@@ -1763,7 +1937,6 @@
             let theadTr = document.querySelector('#weights-table thead tr');
             theadTr.innerHTML = '<th class="p-3 rounded-l-xl">Date</th>';
             litter.puppies.forEach((p, pIdx) => {
-                // Les photos des chiots ne sont rendues avec leur src que si showSaisiePhotos est activé
                 let imgTag = (showSaisiePhotos && p.photo)
                     ? `<img src="${p.photo}" alt="${p.name}" class="w-8 h-8 rounded-full object-cover inline-block mr-1.5 border-2 border-white shadow-sm">`
                     : `<i class="fa-solid fa-dog mr-1"></i>`;
@@ -1784,6 +1957,7 @@
         }
 
         function addNewWeightRow() {
+            if (!ensureAuthenticatedForWrite()) return;
             let litter = getCurrentLitter();
             let today = new Date().toISOString().split('T')[0];
             let lastVals = litter.weights.length > 0 ? [...litter.weights[litter.weights.length - 1].values] : litter.puppies.map(() => 0);
@@ -1794,6 +1968,10 @@
         }
 
         function updateWeightDate(wIdx, val) {
+            if (!ensureAuthenticatedForWrite()) {
+                initApp();
+                return;
+            }
             let litter = getCurrentLitter();
             litter.weights[wIdx].date = val;
             saveAllLitters();
@@ -1802,6 +1980,10 @@
         }
 
         function updateWeightVal(wIdx, pIdx, val) {
+            if (!ensureAuthenticatedForWrite()) {
+                initApp();
+                return;
+            }
             let litter = getCurrentLitter();
             litter.weights[wIdx].values[pIdx] = val === '' ? 0 : parseFloat(val);
             saveAllLitters();
@@ -1815,6 +1997,10 @@
         }
 
         function updatePuppyNote(wIdx, pIdx, val) {
+            if (!ensureAuthenticatedForWrite()) {
+                initApp();
+                return;
+            }
             let litter = getCurrentLitter();
             if (!litter.weights[wIdx].notes) {
                 litter.weights[wIdx].notes = litter.puppies.map(() => "");
@@ -1824,6 +2010,7 @@
         }
 
         function deleteWeightRow(wIdx) {
+            if (!ensureAuthenticatedForWrite()) return;
             let litter = getCurrentLitter();
             litter.weights.splice(wIdx, 1);
             saveAllLitters();
@@ -1969,6 +2156,7 @@
         }
 
         function moveLitterUp(index) {
+            if (!ensureAuthenticatedForWrite()) return;
             if (index <= 0) return;
             let list = getLitters();
             let temp = list[index];
@@ -1980,6 +2168,7 @@
         }
 
         function moveLitterDown(index) {
+            if (!ensureAuthenticatedForWrite()) return;
             let list = getLitters();
             if (index >= list.length - 1) return;
             let temp = list[index];
@@ -2026,6 +2215,7 @@
         }
 
         function openEditLitterModal(id) {
+            if (!ensureAuthenticatedForWrite()) return;
             let list = getLitters();
             let litter = list.find(l => l.id === id);
             if (!litter) return;
@@ -2062,6 +2252,7 @@
         }
 
         function saveEditedLitter() {
+            if (!ensureAuthenticatedForWrite()) return;
             let id = document.getElementById('edit-litter-id').value;
             let newName = document.getElementById('edit-litter-name').value || "Portée";
             let newDate = document.getElementById('edit-litter-date').value || new Date().toISOString().split('T')[0];
@@ -2119,6 +2310,10 @@
 
         function importOldLitterExcel(input) {
             if (!input.files || !input.files[0]) return;
+            if (!ensureAuthenticatedForWrite()) {
+                input.value = "";
+                return;
+            }
             let file = input.files[0];
             let reader = new FileReader();
 
@@ -2227,6 +2422,7 @@
         }
 
         function openNewLitterModal() {
+            if (!ensureAuthenticatedForWrite()) return;
             document.getElementById('newLitterModal').classList.remove('hidden');
             renderPuppyNameInputs();
         }
@@ -2258,6 +2454,7 @@
         }
 
         async function generateNewLitter() {
+            if (!ensureAuthenticatedForWrite()) return;
             let name = document.getElementById('modal-litter-name').value || "Nouvelle portée";
             let date = document.getElementById('modal-litter-date').value || new Date().toISOString().split('T')[0];
             let count = parseInt(document.getElementById('modal-puppy-count').value) || 4;
@@ -2305,6 +2502,7 @@
         }
 
         function deleteLitter(id) {
+            if (!ensureAuthenticatedForWrite()) return;
             let list = getLitters();
             if (list.length <= 1) {
                 alert("Vous ne pouvez pas supprimer la dernière portée active.");
@@ -2343,6 +2541,11 @@
             XLSX.writeFile(wb, `${litter.name.replace(/[^a-zA-Z0-9]/g, '_')}_suivi.xlsx`);
         }
 
+        auth.onAuthStateChanged((user) => {
+            currentUser = user;
+            updateAuthUI();
+        });
+
         window.addEventListener('pageshow', function(event) {
             if (event.persisted) {
                 window.location.reload();
@@ -2356,6 +2559,7 @@
             } else {
                 initApp();
             }
+            startFirestoreRealtimeListener();
         });
     </script>
 </body>
