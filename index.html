@@ -716,17 +716,47 @@
             }
         };
 
+        window.lastFirestoreError = "";
+        window.lastFirestoreCount = 0;
+
         window.syncDataToFirestoreNow = async function() {
             if (!currentUser || isApplyingRemoteData || !window.appData) return;
+            const littersList = window.appData.litters || [];
             try {
-                await setDoc(litterDocRef, {
+                const payloadToSend = {
                     headerPhoto: window.appData.headerPhoto || "",
-                    litters: window.appData.litters || [],
+                    litters: littersList,
                     updatedAt: new Date().toISOString(),
                     updatedBy: currentUser.email || ""
-                });
+                };
+                const approxBytes = new Blob([JSON.stringify(payloadToSend)]).size;
+                if (approxBytes > 950000) {
+                    const strippedPayload = {
+                        headerPhoto: "",
+                        litters: littersList.map(l => ({
+                            ...l,
+                            puppies: (l.puppies || []).map(p => ({ ...p, photo: "" }))
+                        })),
+                        updatedAt: new Date().toISOString(),
+                        updatedBy: currentUser.email || "",
+                        photosStrippedForFirestoreSize: true
+                    };
+                    await setDoc(litterDocRef, strippedPayload);
+                    window.lastFirestoreCount = littersList.length;
+                    window.lastFirestoreError = "Données envoyées sans photos (limite Firestore 1 Mo atteinte avec les photos).";
+                    console.warn(window.lastFirestoreError);
+                    return;
+                }
+                await setDoc(litterDocRef, payloadToSend);
+                window.lastFirestoreCount = littersList.length;
+                window.lastFirestoreError = "";
             } catch (err) {
+                window.lastFirestoreError = err.message || "Erreur Firestore";
                 console.error("Erreur synchronisation Firestore :", err);
+                const badge = document.getElementById("auth-status-badge");
+                if (badge) {
+                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span> Erreur sync Firestore : ${window.lastFirestoreError}`;
+                }
             }
         };
 
@@ -751,7 +781,8 @@
             const remotePayload = snapshot.data();
             if (!remotePayload || !Array.isArray(remotePayload.litters) || remotePayload.litters.length === 0) return;
 
-            if (currentUser && remotePayload.updatedBy === currentUser.email) {
+            const isFamilyVisible = !document.getElementById("family-view-container").classList.contains("hidden");
+            if (currentUser && remotePayload.updatedBy === currentUser.email && !isFamilyVisible) {
                 return;
             }
 
@@ -760,11 +791,12 @@
                 const normalized = window.normalizeLoadedData(remotePayload);
                 if (normalized.litters.length > 0) {
                     window.appData = normalized;
+                    window.syncAppDataRef(window.appData);
                     localStorage.setItem(window.LOCAL_STORAGE_KEY, JSON.stringify(window.appData));
                     if (!window.getLitters().find(l => l.id === window.currentLitterId)) {
                         window.setCurrentLitterId(window.appData.litters[0].id);
                     }
-                    if (!document.getElementById("family-view-container").classList.contains("hidden")) {
+                    if (isFamilyVisible) {
                         window.updateFamilyLitterSelect();
                     } else {
                         window.initApp();
@@ -816,6 +848,11 @@
             currentLitterId = id;
         }
         window.setCurrentLitterId = setCurrentLitterId;
+        function syncAppDataRef(nextRef) {
+            appData = nextRef;
+            window.appData = nextRef;
+        }
+        window.syncAppDataRef = syncAppDataRef;
 
         function normalizeLoadedData(parsed) {
             let nextData = { headerPhoto: "", litters: [] };
@@ -996,7 +1033,7 @@
             if (str === undefined || str === null) return "";
             return String(str)
                 .normalize("NFD")
-                .replace(/[̀-ͯ]/g, "")
+                .replace(/[\u0300-\u036f]/g, "")
                 .trim()
                 .toUpperCase();
         }
@@ -1090,9 +1127,7 @@
 
                     let msg = `${updatedCount} chiot(s) mis à jour avec leur taille et poids adulte !`;
                     if (unmatchedNames.length > 0) {
-                        msg += `
-
-Noms non trouvés dans les portées : ${unmatchedNames.join(", ")}`;
+                        msg += `\n\nNoms non trouvés dans les portées : ${unmatchedNames.join(", ")}`;
                     }
                     msg += "\n\nPensez à cliquer sur « Sauvegarder JSON » pour garder une copie à jour sur votre appareil.";
                     alert(msg);
@@ -2586,6 +2621,14 @@ Noms non trouvés dans les portées : ${unmatchedNames.join(", ")}`;
         window.addEventListener('pageshow', function(event) {
             if (event.persisted) {
                 window.location.reload();
+            }
+        });
+
+        window.addEventListener('hashchange', () => {
+            if (window.location.hash === '#famille') {
+                openFamilyPortal();
+            } else {
+                exitFamilyPortal();
             }
         });
 
