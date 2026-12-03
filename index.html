@@ -83,10 +83,21 @@
                     <h1 class="text-2xl md:text-3xl font-bold flex items-center gap-3">
                         Suivi Portées - Nurserie
                     </h1>
-                    <p class="text-rose-800 text-sm mt-1">Le Fief des Petits Crunchis • Firebase & Sauvegarde Locale</p>
+                    <p class="text-rose-800 text-sm mt-1">Le Fief des Petits Crunchis • Firebase Firestore & Sauvegarde Locale</p>
+                    <div id="auth-status-badge" class="mt-2 inline-flex items-center gap-2 text-xs font-semibold px-2.5 py-1 rounded-full bg-white/80 text-rose-800 border border-rose-200">
+                        <span class="w-2 h-2 rounded-full bg-stone-400"></span> Mode consultation locale
+                    </div>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
+                <button onclick="openLoginModal()" id="breeder-login-btn" class="bg-violet-600 hover:bg-violet-700 text-white font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
+                    <i class="fa-solid fa-user-lock"></i> Connexion Éleveur
+                </button>
+
+                <button onclick="logoutBreeder()" id="breeder-logout-btn" class="hidden bg-stone-700 hover:bg-stone-800 text-white font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
+                    <i class="fa-solid fa-right-from-bracket"></i> Déconnexion
+                </button>
+
                 <button onclick="document.getElementById('json-import-input').click()" class="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3.5 py-2 rounded-xl shadow transition flex items-center gap-2 text-sm">
                     <i class="fa-solid fa-file-arrow-up"></i> Charger JSON
                 </button>
@@ -268,7 +279,7 @@
                     <i class="fa-solid fa-shield-dog text-amber-600 text-xl"></i>
                     <div>
                         <h3 class="font-bold text-amber-900">Espace Famille - Le Fief des Petits Crunchis</h3>
-                        <p class="text-xs text-amber-700">Suivi global de la portée ou de votre chiot.</p>
+                        <p class="text-xs text-amber-700">Suivi global de la portée ou de votre chiot (synchronisation en direct).</p>
                     </div>
                 </div>
 
@@ -429,6 +440,34 @@
         </div>
     </div>
 
+    <!-- MODAL CONNEXION ELEVEUR -->
+    <div id="loginModal" class="fixed inset-0 bg-rose-950/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-5 border border-rose-200">
+            <div class="flex justify-between items-center border-b border-rose-100 pb-3">
+                <h3 class="text-lg font-bold text-rose-950 flex items-center gap-2">
+                    <i class="fa-solid fa-user-lock text-violet-600"></i> Connexion Éleveur
+                </h3>
+                <button onclick="closeLoginModal()" class="text-rose-400 hover:text-rose-600 text-xl font-bold">&times;</button>
+            </div>
+            <p class="text-xs text-rose-700">Connectez-vous avec votre compte Firebase pour synchroniser automatiquement vos saisies vers la Vue Familles.</p>
+            <form onsubmit="submitBreederLogin(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-rose-900 mb-1">Adresse e-mail</label>
+                    <input type="email" id="login-email" required placeholder="lefiefdespetitscrunchis@..." class="w-full border border-rose-200 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-violet-400 outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-rose-900 mb-1">Mot de passe</label>
+                    <input type="password" id="login-password" required placeholder="••••••••" class="w-full border border-rose-200 rounded-xl px-3.5 py-2 text-sm focus:ring-2 focus:ring-violet-400 outline-none">
+                </div>
+                <p id="login-error-msg" class="text-xs text-red-600 font-semibold hidden"></p>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeLoginModal()" class="px-4 py-2 rounded-xl text-rose-700 hover:bg-rose-50 font-semibold text-xs">Annuler</button>
+                    <button type="submit" id="login-submit-btn" class="px-5 py-2 bg-violet-600 hover:bg-violet-700 text-white font-semibold rounded-xl text-xs shadow">Se connecter</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- MODAL FICHE IMPRESSION CHIOT -->
     <div id="printModal" class="fixed inset-0 bg-rose-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
         <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full p-8 space-y-6 border border-rose-200 max-h-[90vh] overflow-y-auto">
@@ -585,9 +624,21 @@
 
     <input type="file" id="quick-photo-input" accept="image/*" class="hidden" onchange="handleQuickPhotoUpload(this)">
     <input type="file" id="header-photo-input" accept="image/*" class="hidden" onchange="handleHeaderPhotoUpload(this)">
+
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-        import { getAuth } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+        import {
+            getAuth,
+            signInWithEmailAndPassword,
+            signOut,
+            onAuthStateChanged
+        } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+        import {
+            getFirestore,
+            doc,
+            setDoc,
+            onSnapshot
+        } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyCNVNYwXr6LJAqhbt4OlS1OX184SYOEjlE",
@@ -599,12 +650,141 @@
         };
 
         const firebaseApp = initializeApp(firebaseConfig);
+        const auth = getAuth(firebaseApp);
+        const db = getFirestore(firebaseApp);
+        const litterDocRef = doc(db, "portees", "donnees_elevage");
+
+        let currentUser = null;
+        let isApplyingRemoteData = false;
+        let firestoreSyncTimer = null;
+
+        function updateAuthBadge() {
+            const badge = document.getElementById("auth-status-badge");
+            const loginBtn = document.getElementById("breeder-login-btn");
+            const logoutBtn = document.getElementById("breeder-logout-btn");
+            if (!badge) return;
+
+            if (currentUser) {
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Connecté : ${currentUser.email || "Éleveur"} (Sync Firestore active)`;
+                if (loginBtn) loginBtn.classList.add("hidden");
+                if (logoutBtn) logoutBtn.classList.remove("hidden");
+            } else {
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span> Non connecté (Sauvegarde locale + lecture Vue Familles)`;
+                if (loginBtn) loginBtn.classList.remove("hidden");
+                if (logoutBtn) logoutBtn.classList.add("hidden");
+            }
+        }
+
+        window.openLoginModal = function() {
+            document.getElementById("login-error-msg").classList.add("hidden");
+            document.getElementById("loginModal").classList.remove("hidden");
+        };
+
+        window.closeLoginModal = function() {
+            document.getElementById("loginModal").classList.add("hidden");
+        };
+
+        window.submitBreederLogin = async function(event) {
+            event.preventDefault();
+            const email = document.getElementById("login-email").value.trim();
+            const password = document.getElementById("login-password").value;
+            const errEl = document.getElementById("login-error-msg");
+            const btn = document.getElementById("login-submit-btn");
+
+            errEl.classList.add("hidden");
+            btn.disabled = true;
+            btn.innerText = "Connexion...";
+
+            try {
+                await signInWithEmailAndPassword(auth, email, password);
+                closeLoginModal();
+                window.syncDataToFirestoreNow();
+            } catch (err) {
+                errEl.innerText = "Identifiants invalides ou compte non autorisé.";
+                errEl.classList.remove("hidden");
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "Se connecter";
+            }
+        };
+
+        window.logoutBreeder = async function() {
+            try {
+                await signOut(auth);
+            } catch (err) {
+                console.error("Erreur déconnexion :", err);
+            }
+        };
+
+        window.syncDataToFirestoreNow = async function() {
+            if (!currentUser || isApplyingRemoteData || !window.appData) return;
+            try {
+                await setDoc(litterDocRef, {
+                    headerPhoto: window.appData.headerPhoto || "",
+                    litters: window.appData.litters || [],
+                    updatedAt: new Date().toISOString(),
+                    updatedBy: currentUser.email || ""
+                });
+            } catch (err) {
+                console.error("Erreur synchronisation Firestore :", err);
+            }
+        };
+
+        window.scheduleFirestoreSync = function() {
+            if (!currentUser || isApplyingRemoteData) return;
+            if (firestoreSyncTimer) clearTimeout(firestoreSyncTimer);
+            firestoreSyncTimer = setTimeout(() => {
+                window.syncDataToFirestoreNow();
+            }, 350);
+        };
+
+        onAuthStateChanged(auth, (user) => {
+            currentUser = user;
+            updateAuthBadge();
+            if (currentUser && window.appData) {
+                window.scheduleFirestoreSync();
+            }
+        });
+
+        onSnapshot(litterDocRef, (snapshot) => {
+            if (!snapshot.exists()) return;
+            const remotePayload = snapshot.data();
+            if (!remotePayload || !Array.isArray(remotePayload.litters) || remotePayload.litters.length === 0) return;
+
+            if (currentUser && remotePayload.updatedBy === currentUser.email) {
+                return;
+            }
+
+            isApplyingRemoteData = true;
+            try {
+                const normalized = window.normalizeLoadedData(remotePayload);
+                if (normalized.litters.length > 0) {
+                    window.appData = normalized;
+                    localStorage.setItem(window.LOCAL_STORAGE_KEY, JSON.stringify(window.appData));
+                    if (!window.getLitters().find(l => l.id === window.currentLitterId)) {
+                        window.setCurrentLitterId(window.appData.litters[0].id);
+                    }
+                    if (!document.getElementById("family-view-container").classList.contains("hidden")) {
+                        window.updateFamilyLitterSelect();
+                    } else {
+                        window.initApp();
+                    }
+                }
+            } finally {
+                isApplyingRemoteData = false;
+            }
+        }, (err) => {
+            console.warn("Lecture Firestore en attente ou hors ligne :", err.message);
+        });
+
         window.firebaseApp = firebaseApp;
-        window.firebaseAuth = getAuth(firebaseApp);
+        window.firebaseAuth = auth;
+        window.firebaseDb = db;
     </script>
 
     <script>
         const LOCAL_STORAGE_KEY = 'crunchis_all_data';
+        window.LOCAL_STORAGE_KEY = LOCAL_STORAGE_KEY;
 
         let appData = {
             headerPhoto: "",
@@ -626,10 +806,16 @@
                 }
             ]
         };
+        window.appData = appData;
 
         let currentLitterId = appData.litters[0].id;
         let activePuppyIndexForPhoto = null;
         let showSaisiePhotos = false;
+
+        function setCurrentLitterId(id) {
+            currentLitterId = id;
+        }
+        window.setCurrentLitterId = setCurrentLitterId;
 
         function normalizeLoadedData(parsed) {
             let nextData = { headerPhoto: "", litters: [] };
@@ -658,6 +844,7 @@
 
             return nextData;
         }
+        window.normalizeLoadedData = normalizeLoadedData;
 
         function loadLocalData() {
             try {
@@ -667,6 +854,7 @@
                     let normalized = normalizeLoadedData(parsed);
                     if (normalized.litters.length > 0) {
                         appData = normalized;
+                        window.appData = appData;
                     }
                 }
                 let list = getLitters();
@@ -680,11 +868,15 @@
         }
 
         function saveAllLitters() {
+            window.appData = appData;
             try {
                 localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(appData));
             } catch (err) {
                 console.error("Erreur sauvegarde localStorage :", err);
                 alert("Espace local plein ou limité : exporte régulièrement ton fichier JSON.");
+            }
+            if (typeof window.scheduleFirestoreSync === "function") {
+                window.scheduleFirestoreSync();
             }
         }
 
@@ -728,6 +920,7 @@
                         return;
                     }
                     appData = normalized;
+                    window.appData = appData;
                     currentLitterId = appData.litters[0].id;
                     showSaisiePhotos = false;
                     saveAllLitters();
@@ -762,6 +955,7 @@
         function getLitters() {
             return appData.litters || [];
         }
+        window.getLitters = getLitters;
 
         function getCurrentLitter() {
             let list = getLitters();
@@ -772,7 +966,7 @@
             if (str === undefined || str === null) return "";
             return String(str)
                 .normalize("NFD")
-                .replace(/[\u0300-\u036f]/g, "")
+                .replace(/[̀-ͯ]/g, "")
                 .trim()
                 .toUpperCase();
         }
@@ -866,9 +1060,13 @@
 
                     let msg = `${updatedCount} chiot(s) mis à jour avec leur taille et poids adulte !`;
                     if (unmatchedNames.length > 0) {
-                        msg += `\n\nNoms non trouvés dans les portées : ${unmatchedNames.join(", ")}`;
+                        msg += `
+
+Noms non trouvés dans les portées : ${unmatchedNames.join(", ")}`;
                     }
-                    msg += "\n\nPensez à cliquer sur « Sauvegarder JSON » pour garder une copie à jour sur votre appareil.";
+                    msg += "
+
+Pensez à cliquer sur « Sauvegarder JSON » pour garder une copie à jour sur votre appareil.";
                     alert(msg);
                 } catch (err) {
                     console.error(err);
@@ -1127,6 +1325,7 @@
             updateCharts();
             updateBarCharts();
         }
+        window.initApp = initApp;
 
         function updateWeightAlertBanner() {
             let litter = getCurrentLitter();
@@ -1230,6 +1429,7 @@
             });
             updateFamilyPuppySelect();
         }
+        window.updateFamilyLitterSelect = updateFamilyLitterSelect;
 
         function onFamilyLitterChange() {
             currentLitterId = document.getElementById('family-litter-select').value;
