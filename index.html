@@ -83,7 +83,7 @@
                     <h1 class="text-2xl md:text-3xl font-bold flex items-center gap-3">
                         Suivi Portées - Nurserie
                     </h1>
-                    <p class="text-rose-800 text-sm mt-1">Le Fief des Petits Crunchis • Mode Local</p>
+                    <p class="text-rose-800 text-sm mt-1">Le Fief des Petits Crunchis • Firebase & Sauvegarde Locale</p>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
@@ -585,6 +585,23 @@
 
     <input type="file" id="quick-photo-input" accept="image/*" class="hidden" onchange="handleQuickPhotoUpload(this)">
     <input type="file" id="header-photo-input" accept="image/*" class="hidden" onchange="handleHeaderPhotoUpload(this)">
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+        import { getAuth } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCNVNYwXr6LJAqhbt4OlS1OX184SYOEjlE",
+            authDomain: "le-fief-des-petits-crunchis.firebaseapp.com",
+            projectId: "le-fief-des-petits-crunchis",
+            storageBucket: "le-fief-des-petits-crunchis.appspot.com",
+            messagingSenderId: "844871299183",
+            appId: "1:844871299183:web:fiefdespetitscrunchis"
+        };
+
+        const firebaseApp = initializeApp(firebaseConfig);
+        window.firebaseApp = firebaseApp;
+        window.firebaseAuth = getAuth(firebaseApp);
+    </script>
 
     <script>
         const LOCAL_STORAGE_KEY = 'crunchis_all_data';
@@ -1325,7 +1342,6 @@
 
             if (selectedVal === "all") {
                 individualCard.classList.add('hidden');
-                // Vide la photo individuelle tant qu'aucun chiot n'est sélectionné
                 document.getElementById('family-puppy-photo-container').innerHTML = '';
                 globalDoubleBanner.classList.remove('hidden');
                 updateFamilyGlobalDoubleSummary();
@@ -1462,7 +1478,6 @@
                     adultStatsBanner.classList.add('hidden');
                 }
 
-                // Charge la photo uniquement pour le chiot sélectionné
                 let photoContainer = document.getElementById('family-puppy-photo-container');
                 if (puppy.photo) {
                     photoContainer.innerHTML = `<img src="${puppy.photo}" alt="${puppy.name}" class="w-14 h-14 rounded-full object-cover border-2 shadow-sm" style="border-color:${puppyColor};">`;
@@ -1541,7 +1556,6 @@
 
             if (isIndividual) {
                 let puppy = litter.puppies[pIdx];
-                // Charge la photo uniquement sur la vue d'un chiot unique
                 let imgTag = puppy.photo ? `<img src="${puppy.photo}" alt="${puppy.name}" class="w-6 h-6 rounded-full object-cover inline-block mr-1 border border-white">` : "";
 
                 pTable.querySelector('thead tr').innerHTML = `<th class="p-3 rounded-l-xl">Date</th><th class="p-3 text-center rounded-r-xl" style="color:${puppy.color};">${imgTag}${puppy.name} (% Évolution)</th>`;
@@ -1572,7 +1586,6 @@
                     gTbody.appendChild(trG);
                 }
             } else {
-                // Vue globale : pas de balises <img> pour ne pas télécharger toutes les photos dès l'ouverture de la portée
                 pTable.querySelector('thead tr').innerHTML = '<th class="p-3 rounded-l-xl">Date</th>' + litter.puppies.map(p => {
                     return `<th class="p-3 text-center" style="color:${p.color};">${p.name}</th>`;
                 }).join('');
@@ -1763,7 +1776,6 @@
             let theadTr = document.querySelector('#weights-table thead tr');
             theadTr.innerHTML = '<th class="p-3 rounded-l-xl">Date</th>';
             litter.puppies.forEach((p, pIdx) => {
-                // Les photos des chiots ne sont rendues avec leur src que si showSaisiePhotos est activé
                 let imgTag = (showSaisiePhotos && p.photo)
                     ? `<img src="${p.photo}" alt="${p.name}" class="w-8 h-8 rounded-full object-cover inline-block mr-1.5 border-2 border-white shadow-sm">`
                     : `<i class="fa-solid fa-dog mr-1"></i>`;
