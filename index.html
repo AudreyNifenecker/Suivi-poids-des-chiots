@@ -889,22 +889,52 @@
                 headerPhoto: appData.headerPhoto || "",
                 litters: appData.litters
             };
-            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
+            const jsonString = JSON.stringify(payload, null, 2);
             const stamp = new Date().toISOString().slice(0, 10);
-            a.href = url;
-            a.download = `sauvegarde_complete_portees_${stamp}.json`;
-            a.click();
-            URL.revokeObjectURL(url);
+            const fileName = `sauvegarde_complete_portees_${stamp}.json`;
+
+            let downloadStarted = false;
+            try {
+                const blob = new Blob([jsonString], { type: "application/octet-stream" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = fileName;
+                a.style.display = "none";
+                document.body.appendChild(a);
+                a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+                downloadStarted = true;
+                setTimeout(() => {
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                }, 4000);
+            } catch (err) {
+                console.warn("Téléchargement Blob bloqué, repli sur data URI :", err);
+            }
+
+            if (!downloadStarted) {
+                try {
+                    const dataUri = "data:application/json;charset=utf-8," + encodeURIComponent(jsonString);
+                    const link = document.createElement("a");
+                    link.href = dataUri;
+                    link.download = fileName;
+                    link.style.display = "none";
+                    document.body.appendChild(link);
+                    link.click();
+                    setTimeout(() => document.body.removeChild(link), 1000);
+                } catch (e2) {
+                    console.error("Impossible de déclencher le téléchargement :", e2);
+                }
+            }
 
             const btn = document.getElementById('json-save-btn');
             if (btn) {
                 const originalHtml = btn.innerHTML;
-                btn.innerHTML = `<i class="fa-solid fa-check"></i> JSON enregistré !`;
+                btn.innerHTML = `<i class="fa-solid fa-check"></i> JSON prêt !`;
                 setTimeout(() => { btn.innerHTML = originalHtml; }, 1800);
             }
         }
+        window.exportJsonBackup = exportJsonBackup;
 
         function importJsonBackup(input) {
             if (!input.files || !input.files[0]) return;
